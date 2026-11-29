@@ -1,0 +1,33 @@
+# 환경변수 / 비밀키
+.env
+.env.local
+
+# 가상환경
+myvenv/
+.venv/
+venv/
+
+# 파이썬 캐시
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+
+# 생성물 / 업로드 / 산출물
+output/
+uploads/
+*.log
+
+# 로컬 인덱스 캐시
+.cache/
+storage/
+
+# pip 임시/캐시 (C: 용량 부족으로 D: 로 리다이렉트한 흔적)
+.piptmp/
+.pipcache/
+
+# AutoRAG 실험 (별도 가상환경 / 생성 데이터 / 실행 결과)
+.venv-autorag/
+eval/autorag/data/
+eval/autorag/runs/

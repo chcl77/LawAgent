@@ -1,0 +1,36 @@
+# 2단계: dev 질문으로 법령 검색 조합 비교. run_eval.py --gemini 로 실행.
+# 조문 임베딩은 0단계에서 만든 Chroma 컬렉션(statute_gemini_001)을 재사용 → 새 질문 임베딩만 호출.
+vectordb:
+  - name: gemini
+    db_type: chroma
+    client_type: persistent
+    embedding_model: gemini_embedding_001
+    collection_name: statute_gemini_001
+    path: eval/autorag/runs/chroma
+    embedding_batch: 50
+node_lines:
+  - node_line_name: statute_retrieval
+    nodes:
+      - node_type: lexical_retrieval
+        strategy:
+          metrics: [retrieval_recall, retrieval_mrr, retrieval_ndcg]
+        top_k: 4
+        modules:
+          - module_type: bm25
+            bm25_tokenizer: [ko_kiwi, space]
+      - node_type: semantic_retrieval
+        strategy:
+          metrics: [retrieval_recall, retrieval_mrr, retrieval_ndcg]
+        top_k: 4
+        modules:
+          - module_type: vectordb
+            vectordb: gemini
+      - node_type: hybrid_retrieval
+        strategy:
+          metrics: [retrieval_recall, retrieval_mrr, retrieval_ndcg]
+        top_k: 4
+        modules:
+          - module_type: hybrid_rrf
+            weight_range: (4, 80)
+          - module_type: hybrid_cc
+            normalize_method: [mm, tmm, z, dbsf]

@@ -1,0 +1,11 @@
+# 0단계 확인용: 검색(retrieval) 노드만으로 trial 이 도는지 확인. LLM/임베딩 호출 없음.
+node_lines:
+  - node_line_name: statute_retrieval
+    nodes:
+      - node_type: lexical_retrieval
+        strategy:
+          metrics: [retrieval_recall, retrieval_mrr, retrieval_ndcg]
+        top_k: 4
+        modules:
+          - module_type: bm25
+            bm25_tokenizer: [ko_kiwi, space]

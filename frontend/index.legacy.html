@@ -1,0 +1,365 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>고소장 작성 AI Agent</title>
+  <style>
+    :root {
+      --bg: #0f1420; --panel: #171e2e; --panel2: #1e2740; --border: #2a3550;
+      --text: #e8ecf6; --muted: #93a0bd; --accent: #5b8cff; --accent2: #7c5cff;
+      --ok: #2fbf71; --warn: #f5a623; --danger: #ff5c7a; --chip: #24304d;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: 'Segoe UI', 'Malgun Gothic', system-ui, sans-serif;
+      background: var(--bg); color: var(--text); height: 100vh; overflow: hidden; }
+    header { padding: 12px 20px; background: linear-gradient(90deg, #141b2c, #1a2340);
+      border-bottom: 1px solid var(--border); display: flex; align-items: center; gap: 12px; }
+    header h1 { font-size: 16px; margin: 0; font-weight: 600; }
+    header .tag { font-size: 11px; color: var(--muted); background: var(--chip);
+      padding: 3px 8px; border-radius: 20px; }
+    .layout { display: grid; grid-template-columns: 420px 1fr; height: calc(100vh - 49px); }
+    .left { border-right: 1px solid var(--border); display: flex; flex-direction: column; min-height: 0; }
+    .right { overflow-y: auto; padding: 16px; }
+    .chat { flex: 1; overflow-y: auto; padding: 16px; display: flex; flex-direction: column; gap: 10px; }
+    .msg { padding: 10px 13px; border-radius: 12px; max-width: 88%; font-size: 13.5px; line-height: 1.5; white-space: pre-wrap; }
+    .msg.user { align-self: flex-end; background: var(--accent); color: #fff; border-bottom-right-radius: 3px; }
+    .msg.assistant { align-self: flex-start; background: var(--panel2); border-bottom-left-radius: 3px; }
+    .msg.sys { align-self: center; background: transparent; color: var(--muted); font-size: 12px; }
+    .composer { border-top: 1px solid var(--border); padding: 12px; background: var(--panel); }
+    textarea, input[type=text] { width: 100%; background: var(--panel2); border: 1px solid var(--border);
+      color: var(--text); border-radius: 8px; padding: 9px 11px; font-size: 13.5px; font-family: inherit; resize: vertical; }
+    button { background: var(--accent); color: #fff; border: none; border-radius: 8px; padding: 9px 14px;
+      font-size: 13px; cursor: pointer; font-weight: 600; }
+    button.ghost { background: var(--chip); color: var(--text); }
+    button.ok { background: var(--ok); } button.warn { background: var(--warn); color:#1a1a1a;}
+    button:disabled { opacity: .5; cursor: not-allowed; }
+    .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+    .card { background: var(--panel); border: 1px solid var(--border); border-radius: 12px;
+      padding: 14px; margin-bottom: 14px; }
+    .card h3 { margin: 0 0 10px; font-size: 13px; color: var(--muted); text-transform: uppercase; letter-spacing: .5px; }
+    .stages { display: flex; flex-wrap: wrap; gap: 6px; }
+    .stage { font-size: 11.5px; padding: 5px 10px; border-radius: 20px; background: var(--chip); color: var(--muted); }
+    .stage.active { background: var(--accent); color: #fff; }
+    .stage.done { background: #16351f; color: var(--ok); }
+    table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+    th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--border); vertical-align: top; }
+    th { color: var(--muted); font-weight: 600; }
+    .bar { height: 6px; background: var(--chip); border-radius: 4px; overflow: hidden; min-width: 60px; }
+    .bar > i { display: block; height: 100%; background: linear-gradient(90deg, var(--accent), var(--accent2)); }
+    .pill { display:inline-block; font-size:11px; padding:2px 8px; border-radius: 12px; background: var(--chip); color: var(--muted); }
+    .pill.primary { background: #16351f; color: var(--ok); }
+    .pill.exclude { background: #3a1f28; color: var(--danger); }
+    .draft { white-space: pre-wrap; font-size: 12.5px; line-height: 1.6; max-height: 340px; overflow-y: auto;
+      background: var(--panel2); padding: 12px; border-radius: 8px; }
+    .events { max-height: 180px; overflow-y: auto; font-size: 12px; }
+    .events div { padding: 4px 0; border-bottom: 1px dashed var(--border); color: var(--muted); }
+    .events b { color: var(--text); }
+    ul { margin: 6px 0; padding-left: 18px; font-size: 12.5px; line-height: 1.6; }
+    .muted { color: var(--muted); font-size: 12px; }
+    .spinner { display:inline-block; width:14px; height:14px; border:2px solid var(--border);
+      border-top-color: var(--accent); border-radius:50%; animation: spin .8s linear infinite; vertical-align: middle;}
+    @keyframes spin { to { transform: rotate(360deg); } }
+    .hidden { display: none !important; }
+    a.dl { color: var(--accent); text-decoration: none; font-weight: 600; }
+    .modeToggle button.active { outline: 2px solid var(--accent); }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>⚖️ 고소장 작성 AI Agent</h1>
+    <span class="tag">LangGraph · Multi-Agent · HITL</span>
+    <span id="statusTag" class="tag"></span>
+  </header>
+
+  <div class="layout">
+    <!-- 좌측: 대화/입력 -->
+    <div class="left">
+      <div class="chat" id="chat"></div>
+      <div class="composer" id="composer">
+        <!-- 시작 화면 -->
+        <div id="startPanel">
+          <div class="row modeToggle" style="margin-bottom:8px">
+            <span class="muted">모드</span>
+            <button data-mode="general" class="active">일반 사용자</button>
+            <button data-mode="expert" class="ghost">전문가</button>
+          </div>
+          <textarea id="statement" rows="4" placeholder="어떤 피해를 입으셨나요? 자유롭게 상황을 적어주세요. (예: 중고거래로 90만원을 송금했는데 판매자가 물건을 안 보내고 연락을 끊었어요)"></textarea>
+          <div class="row" style="margin-top:8px">
+            <input type="file" id="files" multiple />
+          </div>
+          <div class="row" style="margin-top:8px">
+            <button id="startBtn">상담 시작</button>
+            <span id="startHint" class="muted"></span>
+          </div>
+        </div>
+        <!-- 인터랙션 화면 (인터럽트별로 동적 렌더) -->
+        <div id="interactPanel" class="hidden"></div>
+      </div>
+    </div>
+
+    <!-- 우측: 워크플로우 시각화 -->
+    <div class="right" id="viz">
+      <div class="card">
+        <h3>진행 단계</h3>
+        <div class="stages" id="stages"></div>
+      </div>
+      <div class="card" id="candCard"><h3>범죄 후보 (Crime Hypothesis)</h3><div id="cands" class="muted">대기 중…</div></div>
+      <div class="card" id="scoreCard"><h3>Legal Score</h3><div id="scores" class="muted">대기 중…</div></div>
+      <div class="card hidden" id="supCard"><h3>Supervisor 판단</h3><div id="sup"></div></div>
+      <div class="card hidden" id="advCard"><h3>Adversarial Review</h3><div id="adv"></div></div>
+      <div class="card hidden" id="draftCard"><h3>고소장 초안</h3><div id="draft" class="draft"></div></div>
+      <div class="card hidden" id="outCard"><h3>산출물 & 제출 안내</h3><div id="out"></div></div>
+      <div class="card"><h3>Agent 이벤트 로그</h3><div class="events" id="events"></div></div>
+    </div>
+  </div>
+
+<script>
+const STAGES = [
+  ["interview","인터뷰"],["fact_verify","사실검증"],["evidence","증거·타임라인"],
+  ["hypothesis","범죄후보"],["legal_rag","법리검증"],["supervisor","검토범위"],
+  ["drafting","초안작성"],["review","반박검토"],["final_hitl","최종검토"],["done","완료"]
+];
+let sessionId = null, mode = "general", busy = false;
+
+const $ = (id) => document.getElementById(id);
+function esc(s){ return (s||"").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;"); }
+
+document.querySelectorAll(".modeToggle button").forEach(b=>{
+  b.onclick = () => { mode = b.dataset.mode;
+    document.querySelectorAll(".modeToggle button").forEach(x=>{x.classList.remove("active");x.classList.add("ghost");});
+    b.classList.add("active"); b.classList.remove("ghost"); };
+});
+
+function addMsg(role, text){
+  const d = document.createElement("div");
+  d.className = "msg " + (role==="user"?"user":role==="assistant"?"assistant":"sys");
+  d.textContent = text; $("chat").appendChild(d); $("chat").scrollTop = 1e9;
+}
+function setBusy(b, label){
+  busy = b; $("statusTag").innerHTML = b ? `<span class="spinner"></span> ${label||"에이전트 작동 중…"}` : "";
+}
+
+async function api(path, opts){
+  const r = await fetch(path, opts);
+  if(!r.ok){ const t = await r.text(); throw new Error(t); }
+  return r.json();
+}
+
+$("startBtn").onclick = async () => {
+  if(busy) return;
+  const statement = $("statement").value.trim();
+  setBusy(true, "세션 생성 중…");
+  try{
+    const s = await api("/api/sessions", {method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify({mode})});
+    sessionId = s.session_id;
+    const files = $("files").files;
+    if(files.length){
+      setBusy(true, "증거 분석(OCR/STT) 중…");
+      const fd = new FormData();
+      for(const f of files) fd.append("files", f);
+      await api(`/api/sessions/${sessionId}/evidence`, {method:"POST", body: fd});
+    }
+    if(statement){ addMsg("user", statement); lastMsgCount = 1; }  // 초기 진술은 이미 표시 → render 중복 방지
+    $("startPanel").classList.add("hidden");
+    setBusy(true, "사건 분석 중…");
+    await streamRun(`/api/sessions/${sessionId}/start`, {statement, mode});
+  }catch(e){ alert("시작 실패: "+e.message); }
+  setBusy(false);
+};
+
+// SSE 스트림을 읽어 노드 완료마다 실시간 렌더한다.
+async function streamRun(url, body){
+  const resp = await fetch(url, {method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify(body)});
+  if(!resp.ok || !resp.body){ throw new Error(await resp.text().catch(()=> "stream error")); }
+  const reader = resp.body.getReader();
+  const dec = new TextDecoder();
+  let buf = "";
+  while(true){
+    const {done, value} = await reader.read();
+    if(done) break;
+    buf += dec.decode(value, {stream:true});
+    let sep;
+    while((sep = buf.indexOf("\n\n")) >= 0){
+      const raw = buf.slice(0, sep); buf = buf.slice(sep + 2);
+      let evt = "message", data = "";
+      for(const ln of raw.split("\n")){
+        if(ln.startsWith("event:")) evt = ln.slice(6).trim();
+        else if(ln.startsWith("data:")) data += ln.slice(5).replace(/^ /, "");
+      }
+      if(!data) continue;
+      try {
+        const snap = JSON.parse(data);
+        if(evt === "final") setBusy(false);
+        else setBusy(true, `에이전트 작동 중… (${snap.stage || ""})`);
+        render(snap);
+      } catch(err){ console.warn("SSE parse", err, data); }
+    }
+  }
+}
+
+async function respond(value){
+  if(busy || !sessionId) return;
+  setBusy(true);
+  try{
+    await streamRun(`/api/sessions/${sessionId}/respond`, {value});
+  }catch(e){ alert("처리 실패: "+e.message); }
+  setBusy(false);
+}
+
+let lastMsgCount = 0;
+function render(snap){
+  // 새 메시지만 채팅에 추가
+  const msgs = snap.messages || [];
+  for(let i=lastMsgCount; i<msgs.length; i++){
+    const m = msgs[i]; if(m.role==="system") continue;
+    addMsg(m.role, m.content);
+  }
+  // 스트리밍 중 재개 직후 첫 이벤트는 답변 반영 전 상태(길이가 더 짧음)일 수 있다.
+  // 이미 즉시 표시한 답변을 다시 렌더하지 않도록 카운터는 앞으로만 전진시킨다.
+  lastMsgCount = Math.max(lastMsgCount, msgs.length);
+
+  renderStages(snap.stage, snap.status);
+  renderCandidates(snap.crime_candidates);
+  renderScores(snap.legal_scores, snap.supervisor_decision);
+  renderSupervisor(snap.supervisor_decision);
+  renderAdversarial(snap.adversarial_review);
+  renderDraft(snap.draft);
+  renderEvents(snap.events);
+
+  if(snap.status === "error"){ addMsg("sys", "⚠️ 오류: " + (snap.error||"")); }
+
+  const panel = $("interactPanel");
+  panel.classList.remove("hidden");
+  if(snap.interrupt){ renderInterrupt(snap.interrupt); }
+  else if(snap.status === "done"){ renderDone(snap); }
+  else { panel.innerHTML = `<span class="muted"><span class="spinner"></span> 처리 중…</span>`; }
+}
+
+function renderStages(stage, status){
+  const order = STAGES.map(s=>s[0]);
+  let idx = order.indexOf(stage);
+  if(status==="done") idx = order.length-1;
+  $("stages").innerHTML = STAGES.map((s,i)=>{
+    let cls = "stage"; if(i<idx) cls+=" done"; if(i===idx) cls+=" active";
+    return `<span class="${cls}">${i+1}. ${s[1]}</span>`;
+  }).join("");
+}
+
+function renderCandidates(c){
+  if(!c || !c.length){ return; }
+  $("cands").innerHTML = `<table><tr><th>죄명</th><th>신뢰도</th><th>근거</th></tr>` +
+    c.map(x=>`<tr><td>${esc(x.crime)}</td>
+      <td><div class="bar"><i style="width:${Math.round((x.confidence||0)*100)}%"></i></div>${(x.confidence||0).toFixed(2)}</td>
+      <td class="muted">${esc(x.reason||"")}</td></tr>`).join("") + `</table>`;
+}
+
+function renderScores(scores, dec){
+  if(!scores || !scores.length){ return; }
+  const primary = dec && dec.primary_crime;
+  const secondary = (dec && dec.secondary_crimes) || [];
+  $("scores").innerHTML = `<table>
+    <tr><th>죄명</th><th>구성요건</th><th>사실유사</th><th>증거부합</th><th>법령적합</th><th>최종</th></tr>` +
+    scores.map(s=>{
+      let tag = ""; if(s.crime===primary) tag=`<span class="pill primary">주요</span>`;
+      else if(secondary.includes(s.crime)) tag=`<span class="pill">보조</span>`;
+      return `<tr><td>${esc(s.crime)} ${tag}</td>
+        <td>${(s.element_fulfillment||0).toFixed(2)}</td>
+        <td>${(s.fact_similarity||0).toFixed(2)}</td>
+        <td>${(s.evidence_consistency||0).toFixed(2)}</td>
+        <td>${(s.precedent_direction||0).toFixed(2)}</td>
+        <td><b>${(s.final_score||0).toFixed(2)}</b></td></tr>`;
+    }).join("") + `</table>`;
+}
+
+function renderSupervisor(dec){
+  if(!dec || !dec.primary_crime) return;
+  $("supCard").classList.remove("hidden");
+  const sec = (dec.secondary_crimes||[]).map(c=>`<span class="pill">${esc(c)}</span>`).join(" ") || "없음";
+  const exc = (dec.excluded_crimes||[]).map(c=>`<span class="pill exclude">${esc(c)}</span>`).join(" ") || "없음";
+  $("sup").innerHTML = `<p><span class="pill primary">주요</span> <b>${esc(dec.primary_crime)}</b></p>
+    <p class="muted">보조: ${sec}</p><p class="muted">제외: ${exc}</p>
+    <p class="muted">${esc(dec.rationale||"")}</p>`;
+}
+
+function renderAdversarial(a){
+  if(!a || !(a.weaknesses||[]).length) return;
+  $("advCard").classList.remove("hidden");
+  const li = (arr)=>(arr||[]).map(x=>`<li>${esc(x)}</li>`).join("");
+  $("adv").innerHTML = `<p class="muted">치명도 ${(a.severity||0).toFixed(2)}</p>
+    <b>취약점</b><ul>${li(a.weaknesses)}</ul>
+    <b>예상 반박</b><ul>${li(a.defense_arguments)}</ul>
+    <b>반려/각하 위험</b><ul>${li(a.rejection_risks)}</ul>`;
+}
+
+function renderDraft(d){
+  if(!d) return;
+  $("draftCard").classList.remove("hidden");
+  $("draft").textContent = d;
+}
+
+function renderEvents(ev){
+  if(!ev) return;
+  $("events").innerHTML = ev.slice().reverse().map(e=>
+    `<div><b>[${esc(e.stage)}]</b> ${esc(e.label)} <span class="muted">${(e.ts||"").slice(11)}</span></div>`).join("");
+}
+
+function renderInterrupt(it){
+  const panel = $("interactPanel");
+  if(it.type === "question"){
+    panel.innerHTML = `<div class="muted" style="margin-bottom:6px">질문 ${it.turn}/${it.max_turn}</div>
+      <textarea id="ans" rows="2" placeholder="답변을 입력하세요"></textarea>
+      <div class="row" style="margin-top:8px"><button id="sendAns">답변 전송</button></div>`;
+    $("sendAns").onclick = () => { const v=$("ans").value.trim(); if(v){ addMsg("user", v); lastMsgCount++; respond(v); } };
+  }
+  else if(it.type === "fact_verification"){
+    panel.innerHTML = `<div class="card" style="margin:0 0 8px"><h3>사실관계 확인</h3>
+      <div style="white-space:pre-wrap;font-size:12.5px;line-height:1.6">${esc(it.summary)}</div></div>
+      <textarea id="corr" rows="2" placeholder="수정할 내용이 있으면 적어주세요 (없으면 승인)"></textarea>
+      <div class="row" style="margin-top:8px">
+        <button class="ok" id="approveFacts">맞습니다 (확정)</button>
+        <button class="warn" id="fixFacts">수정 요청</button></div>`;
+    $("approveFacts").onclick = () => respond({approved:true, corrections:""});
+    $("fixFacts").onclick = () => { const c=$("corr").value.trim();
+      if(!c){ alert("수정할 내용을 입력해 주세요."); $("corr").focus(); return; }
+      respond({approved:false, corrections:c}); };
+  }
+  else if(it.type === "final_review"){
+    let extra = "";
+    if(it.mode === "expert" && it.expert_report){
+      extra = `<div class="card" style="margin:0 0 8px"><h3>전문가 보고서</h3>
+        <div style="white-space:pre-wrap;font-size:12px;line-height:1.6;max-height:200px;overflow:auto">${esc(it.expert_report)}</div></div>`;
+    } else if((it.checklist||[]).length){
+      extra = `<div class="card" style="margin:0 0 8px"><h3>최종 확인 체크리스트</h3>
+        <ul>${it.checklist.map(c=>`<li>${esc(c)}</li>`).join("")}</ul></div>`;
+    }
+    panel.innerHTML = extra +
+      `<textarea id="fin" rows="2" placeholder="보완 요청 사항 (선택)"></textarea>
+      <div class="row" style="margin-top:8px">
+        <button class="ok" id="approveFinal">최종 승인 · 문서 생성</button>
+        <button class="warn" id="reviseFinal">보완 요청</button></div>`;
+    $("approveFinal").onclick = () => respond({approved:true, instructions:"", final_text:""});
+    $("reviseFinal").onclick = () => { const c=$("fin").value.trim();
+      if(!c){ alert("보완 요청 사항을 입력해 주세요."); $("fin").focus(); return; }
+      respond({approved:false, instructions:c, final_text:""}); };
+  }
+}
+
+function renderDone(snap){
+  $("outCard").classList.remove("hidden");
+  const g = snap.submission_guide || {};
+  const li = (arr)=>(arr||[]).map(x=>`<li>${esc(x)}</li>`).join("");
+  $("out").innerHTML = `
+    <div class="row" style="margin-bottom:10px">
+      <a class="dl" href="/api/sessions/${sessionId}/download/docx">⬇ DOCX 다운로드</a>
+      <a class="dl" href="/api/sessions/${sessionId}/download/pdf">⬇ PDF 다운로드</a>
+    </div>
+    <p><b>관할 수사기관</b><br><span class="muted">${esc(g.jurisdiction||"")}</span></p>
+    <p><b>제출 방법</b><br><span class="muted">${esc(g.how_to_submit||"")}</span></p>
+    <p><b>첨부 증거</b></p><ul>${li(g.required_evidence)}</ul>
+    <p><b>유의사항</b></p><ul>${li(g.cautions)}</ul>`;
+  $("interactPanel").innerHTML = `<div class="muted">✅ 고소장 작성이 완료되었습니다. 우측에서 문서를 내려받으세요.</div>`;
+}
+</script>
+</body>
+</html>
